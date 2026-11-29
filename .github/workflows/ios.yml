@@ -1,6 +1,7 @@
 name: Strata
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - "ios/**"
