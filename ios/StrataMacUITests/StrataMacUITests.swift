@@ -11,8 +11,22 @@ final class StrataMacUITests: XCTestCase {
         app.launchArguments = ["-demoData", "-ApplePersistenceIgnoreState", "YES", "-mac.showInspector", "YES"]
         app.launch()
         app.activate()
-        XCTAssertTrue(window.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.scrollViews["timeline"].waitForExistence(timeout: 20))
+        XCTAssertTrue(window.waitForExistence(timeout: 20), "No window. \(describeUI())")
+        XCTAssertTrue(element("timeline").waitForExistence(timeout: 20), "No timeline. \(describeUI())")
+    }
+
+    /// What the test can see, for failure messages: the screen, and the first part of the element tree.
+    private func describeUI() -> String {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "failure-screen"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let tree = app.debugDescription
+        let text = XCTAttachment(string: tree)
+        text.name = "failure-tree"
+        text.lifetime = .keepAlways
+        add(text)
+        return String(tree.prefix(3000)).replacingOccurrences(of: "\n", with: " | ")
     }
 
     override func tearDown() {
@@ -95,9 +109,9 @@ final class StrataMacUITests: XCTestCase {
         app.typeKey("=", modifierFlags: .command)
         app.typeKey("=", modifierFlags: .command)
         app.typeKey("=", modifierFlags: .command)
-        let timeline = app.scrollViews["timeline"]
+        let timeline = element("timeline")
         XCTAssertTrue(timeline.waitForExistence(timeout: 5))
-        XCTAssertEqual(timeline.value as? String, "Notes")
+        XCTAssertEqual(timeline.value as? String, "Notes", describeUI())
         attachScreenshot("mac-level-notes")
         app.typeKey("-", modifierFlags: .command)
         app.typeKey("-", modifierFlags: .command)

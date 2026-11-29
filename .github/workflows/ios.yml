@@ -157,6 +157,14 @@ jobs:
       - name: Summary
         if: always()
         run: |
+          if [ -d results/ui.xcresult ]; then
+            xcrun xcresulttool get test-results tests --path results/ui.xcresult --compact 2>/dev/null \
+              | python3 -c 'import json,sys; d=json.load(sys.stdin)
+          def walk(n):
+              if n.get("nodeType")=="Failure Message": print("FAIL:", n.get("name"))
+              for c in n.get("children",[]): walk(c)
+          [walk(n) for n in d.get("testNodes",[])]' | cut -c1-2500 || true
+          fi
           for log in results-build.log results-ui.log; do
             [ -f "$log" ] || continue
             echo "== $log"
