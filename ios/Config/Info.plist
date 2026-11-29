@@ -6,5 +6,9 @@
 	<string>Strata shows your calendar events on a timeline and lets you add and edit them.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Strata shows your calendar events on a timeline and lets you add and edit them.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Strata shows your reminders on the timeline and lets you add, edit and tick them off.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Strata shows your reminders on the timeline and lets you add, edit and tick them off.</string>
 </dict>
 </plist>

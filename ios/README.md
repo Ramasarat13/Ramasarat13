@@ -22,7 +22,7 @@ nearest level.
 
 | Titles | Times | Details | Notes |
 | --- | --- | --- | --- |
-| ![Titles](docs/screenshots/level-0-titles.png) | ![Times](docs/screenshots/level-1-times.png) | ![Details](docs/screenshots/level-2-details.png) | ![Notes](docs/screenshots/level-3-notes.png) |
+| ![Titles](docs/screenshots/ios/level-0-titles.png) | ![Times](docs/screenshots/ios/level-1-times.png) | ![Details](docs/screenshots/ios/level-2-details.png) | ![Notes](docs/screenshots/ios/level-3-notes.png) |
 
 Around it:
 

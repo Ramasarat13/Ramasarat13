@@ -1,0 +1,144 @@
+import XCTest
+
+/// Drives the Mac app on sample data (`-demoData`), mostly from the keyboard.
+final class StrataMacUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var window: XCUIElement { app.windows.firstMatch }
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-demoData", "-ApplePersistenceIgnoreState", "YES", "-mac.showInspector", "YES"]
+        app.launch()
+        app.activate()
+        XCTAssertTrue(window.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.scrollViews["timeline"].waitForExistence(timeout: 20))
+    }
+
+    override func tearDown() {
+        app.terminate()
+    }
+
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    private func element(containing text: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text))
+            .firstMatch
+    }
+
+    private func attachScreenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: window.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Clicks an hour on the Day view that has nothing on it in the sample data.
+    private func clickFreeSlot() -> Bool {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let busy: Set<Int> = [9, hour - 1, hour, hour + 1, hour + 2, hour + 3, hour + 4, hour + 5, hour + 6]
+        for candidate in 0..<24 where !busy.contains(candidate) {
+            let slot = element("slot-\(candidate)")
+            if slot.exists && slot.isHittable {
+                slot.click()
+                return true
+            }
+        }
+        return false
+    }
+
+    func testTimelineOpensOnToday() {
+        XCTAssertTrue(element("day-today").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(containing: "Client call").exists)
+        attachScreenshot("mac-timeline")
+    }
+
+    func testShortcutsPanelFromTheSidebarAndFromTheKeyboard() {
+        let button = element("shortcutsButton")
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.click()
+        XCTAssertTrue(element("shortcutsPanel").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(containing: "New Reminder").exists)
+        attachScreenshot("mac-shortcuts")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("shortcutsPanel").waitForNonExistence(timeout: 5))
+
+        app.typeKey("/", modifierFlags: .command)
+        XCTAssertTrue(element("shortcutsPanel").waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    func testArrowKeysSelectAndTheInspectorFollows() {
+        // Clicking a row selects it; the arrows then move the selection.
+        let meeting = element(containing: "Client call")
+        XCTAssertTrue(meeting.waitForExistence(timeout: 10))
+        meeting.click()
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.upArrow, modifierFlags: [])
+        let inspector = element("inspector")
+        XCTAssertTrue(inspector.waitForExistence(timeout: 5))
+        XCTAssertFalse(element(containing: "No Selection").exists, "Selecting with the arrows fills the details")
+        attachScreenshot("mac-selection")
+
+        app.typeKey("e", modifierFlags: .command)
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        attachScreenshot("mac-edit")
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    func testDetailLevelsFromTheKeyboard() {
+        app.typeKey("0", modifierFlags: .command)
+        attachScreenshot("mac-level-titles")
+        app.typeKey("=", modifierFlags: .command)
+        app.typeKey("=", modifierFlags: .command)
+        app.typeKey("=", modifierFlags: .command)
+        let timeline = app.scrollViews["timeline"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+        XCTAssertEqual(timeline.value as? String, "Notes")
+        attachScreenshot("mac-level-notes")
+        app.typeKey("-", modifierFlags: .command)
+        app.typeKey("-", modifierFlags: .command)
+        XCTAssertEqual(timeline.value as? String, "Times")
+    }
+
+    func testTimeSlotOffersEventOrReminder() {
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(element("dayScroll").waitForExistence(timeout: 5))
+        attachScreenshot("mac-day")
+
+        XCTAssertTrue(clickFreeSlot(), "No free hour was on screen")
+        XCTAssertTrue(element("choose-reminder").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("choose-event").exists)
+        attachScreenshot("mac-slot-chooser")
+
+        // R picks Reminder, as the chooser's key caps show.
+        app.typeKey("r", modifierFlags: [])
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("Pay rent")
+        attachScreenshot("mac-reminder-editor")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(containing: "Pay rent").waitForExistence(timeout: 5))
+        attachScreenshot("mac-day-after-reminder")
+    }
+
+    func testNewEventFromTheKeyboard() {
+        app.typeKey("n", modifierFlags: .command)
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("Pottery class")
+        attachScreenshot("mac-event-editor")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(containing: "Pottery class").waitForExistence(timeout: 5))
+    }
+
+    func testRemindersView() {
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(element(containing: "Renew passport").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(containing: "Read Designing Interfaces").exists, "Reminders without a date are listed here")
+        attachScreenshot("mac-reminders")
+    }
+}

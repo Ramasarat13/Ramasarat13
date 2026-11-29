@@ -95,6 +95,11 @@ struct TimelineMetrics: Equatable {
 
     var timeColumnWidth: CGFloat { 76 * typeScale * CGFloat(timeReveal) }
 
+    /// The column that holds an event's dot or a reminder's checkbox, and the gap after it.
+    var markerWidth: CGFloat { 13 * typeScale }
+    var markerGap: CGFloat { 8 * typeScale }
+    var checkboxSize: CGFloat { 13 * typeScale }
+
     /// Rows breathe a little more as they fill with text.
     var rowSpacing: CGFloat { 13 + 7 * CGFloat(Self.unit(zoom / TimelineZoom.maximum)) }
     var dayPadding: CGFloat { 22 + 4 * CGFloat(Self.unit(zoom / TimelineZoom.maximum)) }

@@ -34,8 +34,18 @@ final class TimelineBuilderTests: XCTestCase {
         DateInterval(start: date(2026, 1, 1), end: date(2027, 1, 1))
     }
 
-    private func build(_ events: [CalendarEvent], today: Date? = nil) -> [TimelineDay] {
-        TimelineBuilder.days(from: events, calendar: calendar, today: today ?? date(2026, 11, 11, 15), range: range)
+    private func build(
+        _ events: [CalendarEvent],
+        reminders: [ReminderItem] = [],
+        today: Date? = nil
+    ) -> [TimelineDay] {
+        TimelineBuilder.days(
+            from: events,
+            reminders: reminders,
+            calendar: calendar,
+            today: today ?? date(2026, 11, 11, 15),
+            range: range
+        )
     }
 
     func testTodayIsListedEvenWithoutEvents() {
@@ -110,5 +120,98 @@ final class TimelineBuilderTests: XCTestCase {
         let normalized = draft.normalized(calendar: calendar)
         XCTAssertEqual(normalized.start, date(2026, 11, 20))
         XCTAssertEqual(normalized.end, date(2026, 11, 22).addingTimeInterval(-1))
+    }
+
+    // MARK: Reminders
+
+    private func reminder(
+        _ title: String,
+        due: Date?,
+        hasTime: Bool = false,
+        completed: Bool = false
+    ) -> ReminderItem {
+        ReminderItem(
+            id: "rem-\(title)",
+            providerID: "test",
+            reminderIdentifier: title,
+            listID: "test:list",
+            title: title,
+            due: due,
+            hasTime: hasTime,
+            isCompleted: completed
+        )
+    }
+
+    private func titles(_ day: TimelineDay?) -> [String] {
+        (day?.entries ?? []).map(\.title)
+    }
+
+    func testRemindersJoinTheirDayBetweenAllDayAndTimedEvents() {
+        let days = build(
+            [
+                event("Lunch", from: date(2026, 11, 20, 13), to: date(2026, 11, 20, 14)),
+                event("Holiday", from: date(2026, 11, 20), to: date(2026, 11, 21).addingTimeInterval(-1), allDay: true),
+                event("Standup", from: date(2026, 11, 20, 9, 30), to: date(2026, 11, 20, 9, 45)),
+            ],
+            reminders: [
+                reminder("Call bank", due: date(2026, 11, 20, 11), hasTime: true),
+                reminder("Buy milk", due: date(2026, 11, 20)),
+            ]
+        )
+        let day = days.first { $0.date == date(2026, 11, 20) }
+        XCTAssertEqual(titles(day), ["Holiday", "Buy milk", "Standup", "Call bank", "Lunch"])
+        XCTAssertEqual(day?.events.map(\.title), ["Holiday", "Standup", "Lunch"])
+    }
+
+    func testAReminderAloneStillListsItsDay() {
+        let days = build([], reminders: [reminder("Renew passport", due: date(2026, 12, 3))])
+        XCTAssertEqual(days.map(\.date), [date(2026, 11, 11), date(2026, 12, 3)])
+    }
+
+    func testOverdueRemindersAreCarriedToToday() {
+        let late = reminder("Pay rent", due: date(2026, 11, 8))
+        let days = build([], reminders: [late], today: date(2026, 11, 11, 15))
+        XCTAssertEqual(days.map(\.date), [date(2026, 11, 11)])
+        XCTAssertTrue(days[0].isOverdue(late, now: date(2026, 11, 11, 15)))
+        XCTAssertFalse(days[0].isTimed(late))
+    }
+
+    func testRemindersWithoutADateStayOffTheTimeline() {
+        let days = build([], reminders: [reminder("Someday", due: nil)])
+        XCTAssertEqual(days.map(\.date), [date(2026, 11, 11)])
+        XCTAssertTrue(days[0].entries.isEmpty)
+    }
+
+    func testNowMarkerCountsTimedReminders() {
+        let now = date(2026, 11, 11, 15)
+        let days = build(
+            [event("Morning", from: date(2026, 11, 11, 9), to: date(2026, 11, 11, 10))],
+            reminders: [
+                reminder("Anytime", due: date(2026, 11, 11)),
+                reminder("Later", due: date(2026, 11, 11, 17), hasTime: true),
+            ],
+            today: now
+        )
+        XCTAssertEqual(titles(days.first), ["Anytime", "Morning", "Later"])
+        XCTAssertEqual(days[0].nowIndex(at: now), 2)
+    }
+
+    func testReminderSectionsGroupByWhenTheyAreDue() {
+        let now = date(2026, 11, 11, 15)
+        let sections = ReminderSection.make(
+            from: [
+                reminder("Late", due: date(2026, 11, 9)),
+                reminder("Missed call", due: date(2026, 11, 11, 10), hasTime: true),
+                reminder("Tonight", due: date(2026, 11, 11, 20), hasTime: true),
+                reminder("Friday", due: date(2026, 11, 13)),
+                reminder("Someday", due: nil),
+                reminder("Done", due: date(2026, 11, 11), completed: true),
+            ],
+            calendar: calendar,
+            now: now
+        )
+        XCTAssertEqual(sections.map(\.title), ["Overdue", "Today", "Upcoming", "No Date", "Completed Today"])
+        XCTAssertEqual(sections[0].items.map(\.title), ["Late", "Missed call"])
+        XCTAssertEqual(sections[1].items.map(\.title), ["Tonight"])
     }
 }

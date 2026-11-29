@@ -17,7 +17,7 @@ struct MainView: View {
     var body: some View {
         ZStack {
             // The timeline stays alive behind the calendars tab so it keeps its place.
-            TimelineScreen(sheet: $sheet, homeTaps: homeTaps)
+            TimelineScreen(sheet: $sheet, homeTaps: homeTaps, onNew: startNew)
                 .opacity(tab == .home ? 1 : 0)
                 .allowsHitTesting(tab == .home)
                 .accessibilityHidden(tab != .home)
@@ -43,30 +43,31 @@ struct MainView: View {
                     }
                     tab = selected
                 },
-                onAdd: {
-                    do {
-                        sheet = .editor(try store.newDraft())
-                    } catch {
-                        errorMessage = error.localizedDescription
-                    }
-                }
+                onNew: { startNew($0, on: nil) }
             )
         }
-        .sheet(item: $sheet) { route in
-            switch route {
-            case .detail(let event): EventDetailView(event: event)
-            case .editor(let draft): EventEditorView(draft: draft)
+        .sheet(item: $sheet) { SheetContent(route: $0) }
+        .errorAlert($errorMessage)
+    }
+
+    /// Opens the editor for a new event or reminder, on the given day or today.
+    private func startNew(_ kind: NewItemKind, on day: Date?) {
+        Task {
+            do {
+                sheet = try await store.newItemRoute(kind, at: day)
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
-        .errorAlert($errorMessage)
     }
 }
 
-/// The floating controls: a glass pill holding the two tabs, and a round add button.
+/// The floating controls: a glass pill holding the two tabs, and a round add button
+/// that asks whether to make an event or a reminder.
 struct BottomBar: View {
     let tab: AppTab
     var onSelect: (AppTab) -> Void
-    var onAdd: () -> Void
+    var onNew: (NewItemKind) -> Void
 
     var body: some View {
         HStack {
@@ -79,7 +80,18 @@ struct BottomBar: View {
 
             Spacer()
 
-            Button(action: onAdd) {
+            Menu {
+                Button {
+                    onNew(.event)
+                } label: {
+                    Label("New Event", systemImage: "calendar.badge.plus")
+                }
+                Button {
+                    onNew(.reminder)
+                } label: {
+                    Label("New Reminder", systemImage: "checklist")
+                }
+            } label: {
                 Image(systemName: "plus")
                     .font(.title3.weight(.regular))
                     .foregroundStyle(Color.ink)
@@ -87,8 +99,9 @@ struct BottomBar: View {
                     .contentShape(Circle())
                     .glassSurface(in: Circle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New Event")
+            .menuOrder(.fixed)
+            .accessibilityLabel("New")
+            .accessibilityIdentifier("newMenu")
         }
         .padding(.horizontal, 22)
         .padding(.top, 28)
@@ -123,50 +136,5 @@ struct BottomBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
-    }
-}
-
-// MARK: Shared dialogs
-
-extension View {
-    /// Asks before deleting, offering "this one" or "all future" for repeating events.
-    func deleteEventDialog(
-        _ event: Binding<CalendarEvent?>,
-        onDelete: @escaping (CalendarEvent, EditSpan) -> Void
-    ) -> some View {
-        confirmationDialog(
-            event.wrappedValue.map { "Delete “\($0.displayTitle)”?" } ?? "Delete event?",
-            isPresented: Binding(
-                get: { event.wrappedValue != nil },
-                set: { if !$0 { event.wrappedValue = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: event.wrappedValue
-        ) { target in
-            if target.isRecurring {
-                Button("Delete This Event Only", role: .destructive) { onDelete(target, .thisEvent) }
-                Button("Delete All Future Events", role: .destructive) { onDelete(target, .futureEvents) }
-            } else {
-                Button("Delete Event", role: .destructive) { onDelete(target, .thisEvent) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { target in
-            Text(target.isRecurring ? "This is a repeating event." : "This can't be undone.")
-        }
-    }
-
-    func errorAlert(_ message: Binding<String?>) -> some View {
-        alert(
-            "Something went wrong",
-            isPresented: Binding(
-                get: { message.wrappedValue != nil },
-                set: { if !$0 { message.wrappedValue = nil } }
-            ),
-            presenting: message.wrappedValue
-        ) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { text in
-            Text(text)
-        }
     }
 }

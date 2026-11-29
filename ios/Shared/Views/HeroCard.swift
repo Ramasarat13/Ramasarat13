@@ -13,14 +13,18 @@ struct HeroCard: View {
     let now: Date
     let week: [HeroDay]
     let level: ZoomLevel
+    var height: CGFloat = 290
+    var cornerRadius: CGFloat = 30
+    /// The Mac keeps these options in its toolbar and menus instead.
+    var showsOptions = true
     var onSelectDay: (Date) -> Void
     var onLevel: (ZoomLevel) -> Void
     var onEarlier: () -> Void
 
     var body: some View {
         SkyArtwork(date: now)
-            .frame(height: 290)
-            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .frame(height: height)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(alignment: .topLeading) {
                 Text(now, format: .dateTime.day().month(.wide).year())
                     .font(.subheadline.weight(.medium))
@@ -31,8 +35,10 @@ struct HeroCard: View {
                     .accessibilityHidden(true)
             }
             .overlay(alignment: .topTrailing) {
-                optionsMenu
-                    .padding(14)
+                if showsOptions {
+                    optionsMenu
+                        .padding(14)
+                }
             }
             .overlay(alignment: .bottomLeading) {
                 Text(now, format: .dateTime.weekday(.abbreviated).day())

@@ -81,7 +81,7 @@ struct AccessView: View {
     private var message: String {
         switch store.access {
         case .notDetermined, .granted:
-            "Strata draws your events as one continuous timeline. Spread two fingers and every event says more: its time, its place, its notes. Your events stay on this iPhone."
+            "Strata draws your events and reminders as one continuous timeline. Spread two fingers and every event says more: its time, its place, its notes. Everything stays on this iPhone."
         case .writeOnly:
             "Strata can add events but can't read them yet. To show your timeline, allow full access in Settings, under Privacy & Security, Calendars."
         case .denied, .restricted:

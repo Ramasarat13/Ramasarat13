@@ -12,6 +12,8 @@ struct TimelineScreen: View {
     @Binding var sheet: SheetRoute?
     /// Goes up each time the Home tab is tapped while already showing, to return to the top.
     let homeTaps: Int
+    /// Starts a new event or reminder on a day.
+    var onNew: (NewItemKind, Date?) -> Void
 
     /// Continuous zoom; whole numbers are the four levels.
     @State private var zoom = TimelineScreen.storedZoom()
@@ -22,7 +24,7 @@ struct TimelineScreen: View {
     @State private var anchorDay: Date?
     @State private var topDay: Date?
     @State private var scrollRequest: ScrollRequest?
-    @State private var pendingDelete: CalendarEvent?
+    @State private var pendingDelete: TimelineEntry?
     @State private var errorMessage: String?
 
     private static let zoomKey = "zoomLevel"
@@ -45,10 +47,13 @@ struct TimelineScreen: View {
         }
         // On the whole screen, so a pinch counts wherever the fingers land.
         .simultaneousGesture(magnifyGesture)
-        .deleteEventDialog($pendingDelete) { event, span in
+        .deleteEntryDialog($pendingDelete) { entry, span in
             Task {
                 do {
-                    try await store.delete(event, span: span)
+                    switch entry {
+                    case .event(let event): try await store.delete(event, span: span)
+                    case .reminder(let reminder): try await store.delete(reminder)
+                    }
                 } catch {
                     errorMessage = error.localizedDescription
                 }
@@ -78,10 +83,12 @@ struct TimelineScreen: View {
     private func timeline(zoom animatedZoom: Double, now: Date) -> some View {
         let metrics = TimelineMetrics(zoom: animatedZoom, typeScale: typeScale)
         let actions = TimelineActions(
-            open: { sheet = .detail($0) },
-            edit: { sheet = .editor(EventDraft(editing: $0)) },
+            open: { sheet = .open($0) },
+            edit: { sheet = .edit($0) },
             delete: { pendingDelete = $0 },
-            newEvent: { startNewEvent(on: $0) }
+            toggleReminder: { toggle($0) },
+            openDay: { sheet = .day($0) },
+            create: { kind, day in onNew(kind, day) }
         )
         return ScrollViewReader { proxy in
             ScrollView {
@@ -217,11 +224,13 @@ struct TimelineScreen: View {
 
     // MARK: Actions
 
-    private func startNewEvent(on day: Date?) {
-        do {
-            sheet = .editor(try store.newDraft(on: day))
-        } catch {
-            errorMessage = error.localizedDescription
+    private func toggle(_ reminder: ReminderItem) {
+        Task {
+            do {
+                try await store.setCompleted(reminder, !reminder.isCompleted)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -244,27 +253,6 @@ struct TimelineScreen: View {
     }
 }
 
-/// Re-renders its content on every frame of a zoom animation, so words arrive and
-/// leave gradually on the way to the settled level instead of all at once.
-struct ZoomDriven<Content: View>: View, Animatable {
-    var zoom: Double
-    let content: (Double) -> Content
-
-    init(zoom: Double, @ViewBuilder content: @escaping (Double) -> Content) {
-        self.zoom = zoom
-        self.content = content
-    }
-
-    var animatableData: Double {
-        get { zoom }
-        set { zoom = newValue }
-    }
-
-    var body: some View {
-        content(zoom)
-    }
-}
-
 struct ScrollRequest: Equatable {
     enum Target: Equatable {
         /// The hero card, with today right below it.
@@ -277,19 +265,7 @@ struct ScrollRequest: Equatable {
     var anchor: UnitPoint = .top
 }
 
-enum SheetRoute: Identifiable {
-    case detail(CalendarEvent)
-    case editor(EventDraft)
-
-    var id: String {
-        switch self {
-        case .detail(let event): "detail-\(event.id)"
-        case .editor(let draft): "editor-\(draft.id)"
-        }
-    }
-}
-
 #Preview("Timeline") {
-    TimelineScreen(sheet: .constant(nil), homeTaps: 0)
+    TimelineScreen(sheet: .constant(nil), homeTaps: 0, onNew: { _, _ in })
         .environment(CalendarStore.demo())
 }

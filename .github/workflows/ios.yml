@@ -1,4 +1,4 @@
-name: iOS
+name: Strata
 
 on:
   push:
@@ -11,16 +11,14 @@ on:
       - ".github/workflows/ios.yml"
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: strata-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Build and test
+  ios:
+    name: iPhone app
     runs-on: macos-15
-    timeout-minutes: 40
-    permissions:
-      contents: write
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
@@ -34,9 +32,8 @@ jobs:
           if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
           xcodebuild -version
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, re, sys
           devices = json.load(sys.stdin)["devices"]
-          import re
           phones = [(runtime, d) for runtime, ds in devices.items() if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")]
           # Newest iOS first, then the newest standard-size iPhone ("iPhone 17", not Pro Max or SE).
           def rank(p):
@@ -65,7 +62,7 @@ jobs:
             -destination "id=$SIM_UDID" \
             -derivedDataPath build \
             -only-testing:StrataTests \
-            -resultBundlePath results/unit.xcresult | xcbeautify --renderer github-actions
+            -resultBundlePath results/unit.xcresult | xcbeautify --renderer github-actions | tee results-unit.log
 
       - name: UI tests
         run: |
@@ -77,62 +74,132 @@ jobs:
             -only-testing:StrataUITests \
             -resultBundlePath results/ui.xcresult | xcbeautify --renderer github-actions | tee results-ui.log
 
-      - name: Export screenshots
+      - name: Collect screenshots
         if: always()
         run: |
-          mkdir -p screenshots
+          mkdir -p attachments
           if [ -d results/ui.xcresult ]; then
-            xcrun xcresulttool export attachments --path results/ui.xcresult --output-path screenshots > /dev/null || true
+            xcrun xcresulttool export attachments --path results/ui.xcresult --output-path attachments > /dev/null || true
           fi
-          ls screenshots | wc -l
-
-      # Put "[screenshots]" in a commit message to refresh the images the README shows.
-      - name: Commit README screenshots
-        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[screenshots]')
-        run: |
-          if [ ! -f screenshots/manifest.json ]; then echo "No screenshots this run."; exit 0; fi
-          python3 - <<'PY'
-          import json, os, re, shutil, subprocess
-          found = {}
-          def walk(node):
-              if isinstance(node, dict):
-                  name, file = node.get("suggestedHumanReadableName"), node.get("exportedFileName")
-                  if name and file and file.endswith(".png"):
-                      found[re.sub(r"_\d+_[0-9A-F-]{36}\.png$", "", name)] = file
-                  for value in node.values():
-                      walk(value)
-              elif isinstance(node, list):
-                  for value in node:
-                      walk(value)
-          walk(json.load(open("screenshots/manifest.json")))
-          shutil.rmtree("docs/screenshots", ignore_errors=True)
-          os.makedirs("docs/screenshots", exist_ok=True)
-          for name, file in sorted(found.items()):
-              target = f"docs/screenshots/{name}.png"
-              shutil.copyfile(f"screenshots/{file}", target)
-              subprocess.run(["sips", "-Z", "1400", target], check=True, stdout=subprocess.DEVNULL)
-              print(target)
-          PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A docs/screenshots
-          git diff --cached --quiet || git commit -m "Update Strata screenshots [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          python3 scripts/collect_screenshots.py attachments screens 1400
 
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots
-          path: ios/screenshots
+          name: screens-ios
+          path: ios/screens
           if-no-files-found: ignore
 
       - name: Summary
         if: always()
         run: |
-          if [ -f results-build.log ]; then
-            grep -A 3 -E "error" results-build.log | tail -n 40 || true
+          for log in results-build.log results-unit.log results-ui.log; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -E "error:|✖|Executed [0-9]+ tests|Test Suite .* (passed|failed)" "$log" | tail -n 40 || true
+          done
+
+  mac:
+    name: Mac app
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick Xcode
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
+          xcodebuild -version
+          sw_vers
+
+      - name: Allow UI testing
+        run: sudo automationmodetool enable-automationmode-without-authentication || true
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Strata.xcodeproj -scheme StrataMac \
+            -destination "platform=macOS,arch=$(uname -m)" \
+            -derivedDataPath build | xcbeautify --renderer github-actions | tee results-build.log
+
+      - name: UI tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Strata.xcodeproj -scheme StrataMac \
+            -destination "platform=macOS,arch=$(uname -m)" \
+            -derivedDataPath build \
+            -resultBundlePath results/ui.xcresult | xcbeautify --renderer github-actions | tee results-ui.log
+
+      - name: Collect screenshots
+        if: always()
+        run: |
+          mkdir -p attachments
+          if [ -d results/ui.xcresult ]; then
+            xcrun xcresulttool export attachments --path results/ui.xcresult --output-path attachments > /dev/null || true
           fi
-          if [ -f results-ui.log ]; then
-            grep -E "✔|✖|error|Executed [0-9]+ tests" results-ui.log | tail -n 30 || true
-          fi
+          python3 scripts/collect_screenshots.py attachments screens 1800
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-mac
+          path: ios/screens
+          if-no-files-found: ignore
+
+      - name: Summary
+        if: always()
+        run: |
+          for log in results-build.log results-ui.log; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -E "error:|✖|Executed [0-9]+ tests|Test Suite .* (passed|failed)" "$log" | tail -n 40 || true
+          done
+
+  # Put "[screenshots]" in a commit message to refresh the images the README shows.
+  screenshots:
+    name: Save screenshots
+    needs: [ios, mac]
+    if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[screenshots]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download iPhone screenshots
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: screens-ios
+          path: incoming/ios
+
+      - name: Download Mac screenshots
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: screens-mac
+          path: incoming/mac
+
+      - name: Commit
+        run: |
+          for platform in ios mac; do
+            if ls incoming/$platform/*.png > /dev/null 2>&1; then
+              rm -rf "ios/docs/screenshots/$platform"
+              mkdir -p "ios/docs/screenshots/$platform"
+              cp incoming/$platform/*.png "ios/docs/screenshots/$platform/"
+              echo "Updated $platform: $(ls incoming/$platform | wc -l) images"
+            fi
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A ios/docs/screenshots
+          git diff --cached --quiet || git commit -m "Update Strata screenshots [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

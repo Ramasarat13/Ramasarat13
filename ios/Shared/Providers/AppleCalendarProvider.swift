@@ -1,8 +1,8 @@
 import EventKit
 import Foundation
 
-/// Reads and writes the calendars set up on the device (iCloud, Exchange, and any
-/// Google account added in iOS Settings) through EventKit.
+/// Reads and writes the calendars and reminder lists set up on the device (iCloud,
+/// Exchange, and any Google account added in Settings) through EventKit.
 final class AppleCalendarProvider: CalendarProvider {
     static let providerID = "apple"
 
@@ -31,8 +31,10 @@ final class AppleCalendarProvider: CalendarProvider {
 
     // MARK: Access
 
-    var access: CalendarAccess {
-        switch EKEventStore.authorizationStatus(for: .event) {
+    var access: CalendarAccess { Self.accessStatus(for: .event) }
+
+    private static func accessStatus(for type: EKEntityType) -> CalendarAccess {
+        switch EKEventStore.authorizationStatus(for: type) {
         case .notDetermined: return .notDetermined
         case .restricted: return .restricted
         case .denied: return .denied
@@ -50,7 +52,7 @@ final class AppleCalendarProvider: CalendarProvider {
     // MARK: Reading
 
     func calendars() async throws -> [CalendarInfo] {
-        store.calendars(for: .event).map(Self.info(from:))
+        store.calendars(for: .event).map { Self.info(from: $0, kind: .events) }
     }
 
     func defaultCalendarID() -> String? {
@@ -148,6 +150,110 @@ final class AppleCalendarProvider: CalendarProvider {
         return event.isRecurring ? nil : store.event(withIdentifier: event.eventIdentifier)
     }
 
+    // MARK: Reminders
+
+    var reminderAccess: CalendarAccess { Self.accessStatus(for: .reminder) }
+
+    func requestReminderAccess() async -> CalendarAccess {
+        _ = try? await store.requestFullAccessToReminders()
+        return reminderAccess
+    }
+
+    func reminderLists() async throws -> [CalendarInfo] {
+        store.calendars(for: .reminder).map { Self.info(from: $0, kind: .reminders) }
+    }
+
+    func defaultReminderListID() -> String? {
+        store.defaultCalendarForNewReminders().map { Self.scopedID($0.calendarIdentifier) }
+    }
+
+    func reminders() async throws -> [ReminderItem] {
+        let startOfToday = Calendar.current.startOfDay(for: .now)
+        let open = await fetchReminders(
+            matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
+        )
+        let doneToday = await fetchReminders(
+            matching: store.predicateForCompletedReminders(
+                withCompletionDateStarting: startOfToday,
+                ending: nil,
+                calendars: nil
+            )
+        )
+        var seen = Set<String>()
+        return (open + doneToday).filter { seen.insert($0.id).inserted }
+    }
+
+    private func fetchReminders(matching predicate: NSPredicate) async -> [ReminderItem] {
+        await withCheckedContinuation { continuation in
+            _ = store.fetchReminders(matching: predicate) { reminders in
+                continuation.resume(returning: (reminders ?? []).map(AppleCalendarProvider.reminder(from:)))
+            }
+        }
+    }
+
+    func save(_ draft: ReminderDraft) async throws {
+        let reminder: EKReminder
+        if let existing = draft.existing {
+            guard let found = store.calendarItem(withIdentifier: existing.reminderIdentifier) as? EKReminder else {
+                throw CalendarError.reminderNotFound
+            }
+            reminder = found
+        } else {
+            reminder = EKReminder(eventStore: store)
+        }
+
+        guard let list = store.calendar(withIdentifier: Self.nativeID(draft.listID)) else {
+            throw CalendarError.calendarNotFound
+        }
+        guard list.allowsContentModifications else { throw CalendarError.readOnlyCalendar }
+
+        reminder.calendar = list
+        reminder.title = draft.title.trimmed
+        reminder.notes = draft.notes.nilIfBlank
+        reminder.priority = draft.priority.eventKitValue
+
+        let calendar = Calendar.current
+        if draft.hasDueDate {
+            let fields: Set<Calendar.Component> = draft.hasTime
+                ? [.year, .month, .day, .hour, .minute]
+                : [.year, .month, .day]
+            var components = calendar.dateComponents(fields, from: draft.due)
+            // A time belongs to a place; a bare day floats with the traveller.
+            if draft.hasTime { components.timeZone = calendar.timeZone }
+            reminder.dueDateComponents = components
+        } else {
+            reminder.dueDateComponents = nil
+        }
+
+        let wasDated = draft.existing?.due != nil
+        let dueChanged = draft.existing == nil
+            || draft.hasDueDate != wasDated
+            || draft.hasTime != (draft.existing?.hasTime ?? false)
+            || (draft.hasDueDate && draft.existing?.due != draft.due)
+        if dueChanged {
+            // As in the Reminders app, a time on a reminder means "remind me then".
+            reminder.alarms = draft.hasDueDate && draft.hasTime ? [EKAlarm(absoluteDate: draft.due)] : nil
+        }
+
+        reminder.isCompleted = draft.isCompleted
+        try store.save(reminder, commit: true)
+    }
+
+    func setCompleted(_ item: ReminderItem, completed: Bool) async throws {
+        guard let reminder = store.calendarItem(withIdentifier: item.reminderIdentifier) as? EKReminder else {
+            throw CalendarError.reminderNotFound
+        }
+        reminder.isCompleted = completed
+        try store.save(reminder, commit: true)
+    }
+
+    func delete(_ item: ReminderItem) async throws {
+        guard let reminder = store.calendarItem(withIdentifier: item.reminderIdentifier) as? EKReminder else {
+            throw CalendarError.reminderNotFound
+        }
+        try store.remove(reminder, commit: true)
+    }
+
     // MARK: Mapping
 
     static func scopedID(_ nativeID: String) -> String {
@@ -166,21 +272,48 @@ final class AppleCalendarProvider: CalendarProvider {
         }
     }
 
-    private static func info(from calendar: EKCalendar) -> CalendarInfo {
+    private static func reminder(from ekReminder: EKReminder) -> ReminderItem {
+        let identifier: String = ekReminder.calendarItemIdentifier
+        let components = ekReminder.dueDateComponents
+        let due = components.flatMap { Calendar.current.date(from: $0) }
+        let list: EKCalendar? = ekReminder.calendar
+        return ReminderItem(
+            id: "\(providerID):rem:\(identifier)",
+            providerID: providerID,
+            reminderIdentifier: identifier,
+            listID: scopedID(list?.calendarIdentifier ?? ""),
+            title: ekReminder.title ?? "",
+            due: due,
+            hasTime: components?.hour != nil,
+            notes: ekReminder.notes?.nilIfBlank,
+            priority: ReminderPriority(eventKitValue: ekReminder.priority),
+            isCompleted: ekReminder.isCompleted,
+            completionDate: ekReminder.completionDate,
+            isEditable: list?.allowsContentModifications ?? false
+        )
+    }
+
+    private static func info(from calendar: EKCalendar, kind: CalendarKind) -> CalendarInfo {
         CalendarInfo(
             id: scopedID(calendar.calendarIdentifier),
             providerID: providerID,
             title: calendar.title,
             accountName: accountName(for: calendar.source),
             color: RGBAColor(cgColor: calendar.cgColor),
-            isEditable: calendar.allowsContentModifications
+            isEditable: calendar.allowsContentModifications,
+            kind: kind
         )
     }
 
     private static func accountName(for source: EKSource?) -> String {
         guard let source else { return "Other" }
         switch source.sourceType {
-        case .local: return "On My iPhone"
+        case .local:
+            #if os(macOS)
+            return "On My Mac"
+            #else
+            return "On My iPhone"
+            #endif
         case .birthdays: return "Other"
         case .subscribed: return "Subscribed"
         default: return source.title.isEmpty ? "Other" : source.title

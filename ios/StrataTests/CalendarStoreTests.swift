@@ -67,6 +67,63 @@ final class CalendarStoreTests: XCTestCase {
         XCTAssertEqual(store.calendarsByID[draft.calendarID]?.isEditable, true)
     }
 
+    func testLoadsReminderListsAndPlacesRemindersOnTheTimeline() async throws {
+        let store = await makeStore()
+        XCTAssertEqual(store.reminderAccess, .granted)
+        XCTAssertEqual(store.reminderLists.count, 2)
+        XCTAssertTrue(store.reminderLists.allSatisfy { $0.kind == .reminders })
+        let today = try XCTUnwrap(store.days.first { $0.date == store.today })
+        let titles = today.reminders.map(\.title)
+        XCTAssertTrue(titles.contains("Renew passport"), "Overdue reminders are carried to today")
+        XCTAssertTrue(titles.contains("Pick up dry cleaning"))
+        XCTAssertFalse(store.days.flatMap(\.reminders).contains { $0.title == "Read Designing Interfaces" })
+    }
+
+    func testAddCompleteAndDeleteAReminder() async throws {
+        let store = await makeStore()
+        let slot = try XCTUnwrap(store.calendar.date(bySettingHour: 16, minute: 30, second: 0, of: store.today))
+        var draft = try await store.prepareReminderDraft(on: slot, hasTime: true)
+        XCTAssertEqual(draft.due, slot)
+        draft.title = "Pay rent"
+        try await store.save(draft)
+
+        func rent() -> ReminderItem? { store.reminders.first { $0.title == "Pay rent" } }
+        let saved = try XCTUnwrap(rent())
+        XCTAssertTrue(saved.hasTime)
+        XCTAssertTrue(store.timelineDay(for: slot).reminders.contains(saved))
+
+        try await store.setCompleted(saved, true)
+        XCTAssertEqual(rent()?.isCompleted, true)
+
+        try await store.delete(try XCTUnwrap(rent()))
+        XCTAssertNil(rent())
+    }
+
+    func testANewReminderWithoutATimeIsDueToday() async throws {
+        let store = await makeStore()
+        let draft = try store.newReminderDraft()
+        XCTAssertTrue(draft.hasDueDate)
+        XCTAssertFalse(draft.hasTime)
+        XCTAssertTrue(store.calendar.isDate(draft.due, inSameDayAs: .now))
+        XCTAssertEqual(store.calendarsByID[draft.listID]?.kind, .reminders)
+    }
+
+    func testANewEventFromATimeSlotStartsThere() async throws {
+        let store = await makeStore()
+        let slot = try XCTUnwrap(store.calendar.date(bySettingHour: 14, minute: 30, second: 0, of: store.today))
+        let draft = try store.newDraft(at: slot)
+        XCTAssertEqual(draft.start, slot)
+        XCTAssertEqual(draft.end, slot.addingTimeInterval(3600))
+    }
+
+    func testTimelineDayCoversAnyDate() async throws {
+        let store = await makeStore()
+        let farAway = try XCTUnwrap(store.calendar.date(byAdding: .year, value: 5, to: store.today))
+        let day = store.timelineDay(for: farAway)
+        XCTAssertEqual(day.date, store.calendar.startOfDay(for: farAway))
+        XCTAssertTrue(day.entries.isEmpty)
+    }
+
     private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
         for _ in 0..<200 {
             if condition() { return }

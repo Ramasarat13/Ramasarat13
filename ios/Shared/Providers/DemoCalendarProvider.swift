@@ -10,12 +10,18 @@ final class DemoCalendarProvider: CalendarProvider {
     let access: CalendarAccess = .granted
     var onChange: (() -> Void)?
 
+    let reminderAccess: CalendarAccess = .granted
+
     private let demoCalendars: [CalendarInfo]
     private var demoEvents: [CalendarEvent]
+    private let demoLists: [CalendarInfo]
+    private var demoReminders: [ReminderItem]
 
     init(now: Date = .now, calendar: Calendar = .current) {
         demoCalendars = Self.makeCalendars()
         demoEvents = Self.makeEvents(now: now, calendar: calendar)
+        demoLists = Self.makeLists()
+        demoReminders = Self.makeReminders(now: now, calendar: calendar)
     }
 
     func requestAccess() async -> CalendarAccess { .granted }
@@ -59,12 +65,134 @@ final class DemoCalendarProvider: CalendarProvider {
         demoEvents.removeAll { $0.id == event.id }
     }
 
+    // MARK: Reminders
+
+    func requestReminderAccess() async -> CalendarAccess { .granted }
+
+    func reminderLists() async throws -> [CalendarInfo] { demoLists }
+
+    func defaultReminderListID() -> String? { Self.inbox }
+
+    func reminders() async throws -> [ReminderItem] {
+        let startOfToday = Calendar.current.startOfDay(for: .now)
+        return demoReminders.filter { !$0.isCompleted || ($0.completionDate ?? .distantPast) >= startOfToday }
+    }
+
+    func save(_ draft: ReminderDraft) async throws {
+        guard demoLists.contains(where: { $0.id == draft.listID }) else { throw CalendarError.calendarNotFound }
+        let identifier = draft.existing?.reminderIdentifier ?? UUID().uuidString
+        let wasCompleted = draft.existing?.isCompleted ?? false
+        let item = ReminderItem(
+            id: "\(Self.providerID):rem:\(identifier)",
+            providerID: Self.providerID,
+            reminderIdentifier: identifier,
+            listID: draft.listID,
+            title: draft.title.trimmed,
+            due: draft.hasDueDate ? Self.normalizedDue(draft.due, hasTime: draft.hasTime) : nil,
+            hasTime: draft.hasDueDate && draft.hasTime,
+            notes: draft.notes.nilIfBlank,
+            priority: draft.priority,
+            isCompleted: draft.isCompleted,
+            completionDate: draft.isCompleted ? (wasCompleted ? draft.existing?.completionDate : .now) : nil
+        )
+        if let index = demoReminders.firstIndex(where: { $0.id == item.id }) {
+            demoReminders[index] = item
+        } else {
+            demoReminders.append(item)
+        }
+    }
+
+    func setCompleted(_ reminder: ReminderItem, completed: Bool) async throws {
+        guard let index = demoReminders.firstIndex(where: { $0.id == reminder.id }) else {
+            throw CalendarError.reminderNotFound
+        }
+        demoReminders[index].isCompleted = completed
+        demoReminders[index].completionDate = completed ? .now : nil
+    }
+
+    func delete(_ reminder: ReminderItem) async throws {
+        demoReminders.removeAll { $0.id == reminder.id }
+    }
+
+    /// A reminder without a time keeps only its day, as EventKit stores it.
+    private static func normalizedDue(_ date: Date, hasTime: Bool) -> Date {
+        hasTime ? date : Calendar.current.startOfDay(for: date)
+    }
+
     // MARK: Sample data
 
     private static let work = "demo:work"
     private static let personal = "demo:personal"
     private static let family = "demo:family"
     private static let holidays = "demo:holidays"
+    private static let inbox = "demo:reminders"
+    private static let errands = "demo:errands"
+
+    private static func makeLists() -> [CalendarInfo] {
+        [
+            CalendarInfo(id: inbox, providerID: providerID, title: "Reminders", accountName: "iCloud",
+                         color: RGBAColor(red: 0.16, green: 0.62, blue: 0.70), isEditable: true, kind: .reminders),
+            CalendarInfo(id: errands, providerID: providerID, title: "Errands", accountName: "iCloud",
+                         color: RGBAColor(red: 0.93, green: 0.33, blue: 0.45), isEditable: true, kind: .reminders),
+        ]
+    }
+
+    private static func makeReminders(now: Date, calendar: Calendar) -> [ReminderItem] {
+        let today = calendar.startOfDay(for: now)
+        var items: [ReminderItem] = []
+
+        func day(_ offset: Int) -> Date {
+            calendar.date(byAdding: .day, value: offset, to: today) ?? today
+        }
+
+        func time(_ offset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day(offset)) ?? day(offset)
+        }
+
+        func add(
+            _ title: String,
+            list: String = inbox,
+            due: Date?,
+            hasTime: Bool = false,
+            notes: String? = nil,
+            priority: ReminderPriority = .none,
+            completed: Bool = false
+        ) {
+            let identifier = "reminder-\(items.count)"
+            items.append(
+                ReminderItem(
+                    id: "\(providerID):rem:\(identifier)",
+                    providerID: providerID,
+                    reminderIdentifier: identifier,
+                    listID: list,
+                    title: title,
+                    due: due,
+                    hasTime: hasTime,
+                    notes: notes,
+                    priority: priority,
+                    isCompleted: completed,
+                    completionDate: completed ? now : nil
+                )
+            )
+        }
+
+        // Today: one that is overdue from earlier in the week, one for any time today,
+        // one at a time later today and one already done.
+        add("Renew passport", due: day(-3), notes: "Book a slot at the Passport Seva Kendra.", priority: .high)
+        add("Pick up dry cleaning", list: errands, due: today)
+        add("Call the bank about the card", due: now.addingTimeInterval(2 * 3600), hasTime: true)
+        add("Reply to Meera's feedback", due: today, completed: true)
+
+        add("Water the plants", due: time(1, 8), hasTime: true)
+        add("Send invoice to Lumen", due: time(1, 10, 30), hasTime: true, notes: "November retainer and the extra round.")
+        add("Buy flowers for Amma", list: errands, due: day(3), priority: .medium)
+        add("Book the Lisbon hotel", due: day(5), notes: "Alfama, near the tram stop.", priority: .high)
+        add("Renew gym membership", list: errands, due: day(12))
+        add("File quarterly taxes", due: time(18, 11), hasTime: true, priority: .high)
+        add("Read Designing Interfaces", due: nil)
+        add("Try the new ramen place", list: errands, due: nil)
+        return items
+    }
 
     private static func makeCalendars() -> [CalendarInfo] {
         [

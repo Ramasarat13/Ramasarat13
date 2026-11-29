@@ -96,8 +96,63 @@ final class StrataUITests: XCTestCase {
         chooseLevel("Titles")
     }
 
+    /// Taps an hour on the day grid that has nothing on it in the sample data.
+    private func tapFreeSlot() -> Bool {
+        let hour = Calendar.current.component(.hour, from: Date())
+        // Today's sample data: a standup at 9:30, meetings either side of now, a reminder
+        // two hours on and dinner four hours on.
+        let busy: Set<Int> = [9, hour - 1, hour, hour + 1, hour + 2, hour + 3, hour + 4, hour + 5, hour + 6]
+        for candidate in 0..<24 where !busy.contains(candidate) {
+            let slot = app.buttons["slot-\(candidate)"]
+            if slot.exists && slot.isHittable {
+                slot.tap()
+                return true
+            }
+        }
+        return false
+    }
+
+    func testAddMenuOffersEventOrReminder() {
+        app.buttons["newMenu"].tap()
+        XCTAssertTrue(app.buttons["New Event"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New Reminder"].exists)
+        attachScreenshot("add-menu")
+        app.buttons["New Reminder"].tap()
+
+        let title = app.textFields["reminderTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("Pay rent")
+        attachScreenshot("reminder-editor")
+        app.buttons["Add"].tap()
+
+        // A new reminder is due today, so it lands on today's section.
+        XCTAssertTrue(element(containing: "Pay rent").waitForExistence(timeout: 5))
+        attachScreenshot("after-reminder")
+    }
+
+    func testTimeSlotOffersEventOrReminder() {
+        app.buttons["heading-today"].tap()
+        XCTAssertTrue(app.scrollViews["dayScroll"].waitForExistence(timeout: 5))
+        attachScreenshot("day-sheet")
+
+        XCTAssertTrue(tapFreeSlot(), "No free hour was on screen")
+        let reminder = app.buttons["choose-reminder"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["choose-event"].exists)
+        attachScreenshot("slot-chooser")
+
+        app.buttons["choose-event"].tap()
+        XCTAssertTrue(app.navigationBars["New Event"].waitForExistence(timeout: 5))
+        attachScreenshot("slot-event-editor")
+        app.buttons["Cancel"].tap()
+    }
+
     func testAddingAnEventShowsItOnTheTimeline() {
-        app.buttons["New Event"].tap()
+        app.buttons["newMenu"].tap()
+        let newEvent = app.buttons["New Event"]
+        XCTAssertTrue(newEvent.waitForExistence(timeout: 5))
+        newEvent.tap()
 
         let title = app.textFields["Title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
@@ -122,6 +177,7 @@ final class StrataUITests: XCTestCase {
         app.buttons["Calendars"].tap()
         XCTAssertTrue(element(containing: "Personal").waitForExistence(timeout: 5))
         XCTAssertTrue(element(containing: "Holidays").exists)
+        XCTAssertTrue(element(containing: "Errands").exists, "Reminder lists are listed too")
         attachScreenshot("calendars")
 
         app.buttons["Timeline"].tap()
