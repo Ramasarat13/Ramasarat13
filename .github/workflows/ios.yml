@@ -135,7 +135,7 @@ jobs:
           # Start the app on its own and print what it logs, in case its window never appears.
           APP=build/Build/Products/Debug/Strata.app/Contents/MacOS/Strata
           [ -x "$APP" ] || { echo "No app at $APP"; exit 0; }
-          "$APP" -demoData -ApplePersistenceIgnoreState YES > launch.log 2>&1 &
+          "$APP" -demoData YES -ApplePersistenceIgnoreState YES > launch.log 2>&1 &
           PID=$!
           sleep 12
           mkdir -p screens

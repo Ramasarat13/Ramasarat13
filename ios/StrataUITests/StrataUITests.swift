@@ -7,7 +7,7 @@ final class StrataUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-demoData", "-zoomLevel", "0"]
+        app.launchArguments = ["-demoData", "YES", "-zoomLevel", "0"]
         app.launch()
         XCTAssertTrue(timeline.waitForExistence(timeout: 20))
         XCTAssertTrue(today.waitForExistence(timeout: 10))

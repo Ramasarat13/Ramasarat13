@@ -116,7 +116,7 @@ otherwise they use a blurred material.
    choose a team before sharing it with anyone.
 
 The simulator has almost no calendar data. Choose **Try with sample events** on the
-first screen, or add `-demoData` to the scheme's launch arguments, to see a full
+first screen, or add `-demoData YES` to the scheme's launch arguments, to see a full
 timeline with sample events and reminders.
 
 The first time you connect, the app asks for Calendar access and then Reminders

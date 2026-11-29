@@ -8,7 +8,9 @@ final class StrataMacUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-demoData", "-ApplePersistenceIgnoreState", "YES", "-mac.showInspector", "YES"]
+        // Every flag takes a value: on the Mac a lone word in the arguments is opened as a file,
+        // and an app launched to open a file does not open its usual window.
+        app.launchArguments = ["-demoData", "YES", "-ApplePersistenceIgnoreState", "YES", "-mac.showInspector", "YES"]
         app.launch()
         app.activate()
         XCTAssertTrue(window.waitForExistence(timeout: 20), "No window. \(describeUI())")
