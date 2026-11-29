@@ -69,9 +69,9 @@ The Mac app is built for the keyboard. Every action has a shortcut, and the
 **Keyboard Shortcuts** button at the bottom of the sidebar (or ⌘/) lists them all.
 The list is generated from the same table the menus use, so it can't go out of date.
 
-| Timeline | Day | Shortcuts |
+| Timeline with the inspector | Day, after clicking a time slot | Keyboard shortcuts |
 | --- | --- | --- |
-| ![Mac timeline](docs/screenshots/mac/mac-timeline.png) | ![Mac day](docs/screenshots/mac/mac-slot-chooser.png) | ![Mac shortcuts](docs/screenshots/mac/mac-shortcuts.png) |
+| ![Mac timeline](docs/screenshots/mac/mac-selection.png) | ![Mac day](docs/screenshots/mac/mac-slot-chooser.png) | ![Mac shortcuts](docs/screenshots/mac/mac-shortcuts.png) |
 
 - **Sidebar**: Timeline, Day and Reminders, then every calendar and reminder list
   with a checkbox in its colour.
