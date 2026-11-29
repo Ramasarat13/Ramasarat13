@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @main
@@ -11,10 +12,14 @@ struct StrataMacApp: App {
         let store = useDemo ? CalendarStore.demo() : CalendarStore.live()
         _store = State(initialValue: store)
         _model = State(initialValue: MacAppModel(store: store))
+        // One window, no tabs: ⌘T is Today here, not New Tab.
+        NSWindow.allowsAutomaticWindowTabbing = false
     }
 
     var body: some Scene {
-        Window("Strata", id: "main") {
+        // A window group, rather than a single `Window` scene, so the window always opens at launch.
+        // "New Window" is replaced by New Event in the menus, so there is only ever one.
+        WindowGroup("Strata", id: "main") {
             MacRootView()
                 .environment(store)
                 .environment(model)

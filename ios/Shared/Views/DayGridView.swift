@@ -146,7 +146,7 @@ struct DayGridView: View {
             .popover(
                 isPresented: chooserBinding,
                 attachmentAnchor: .rect(.rect(chooserAnchor(width: width))),
-                arrowEdge: .trailing
+                arrowEdge: Self.chooserArrowEdge
             ) {
                 NewItemChooser(date: chooserDate, hasTime: true) { kind in
                     let slot = chooserDate
@@ -169,10 +169,21 @@ struct DayGridView: View {
         )
     }
 
+    /// On the Mac the chooser opens beside the slot; on the iPhone, below it, across the full width.
     private func chooserAnchor(width: CGFloat) -> CGRect {
         let minute = pendingSlot.map(minuteOfDay) ?? 0
+        #if os(macOS)
         return CGRect(x: 0, y: y(for: minute), width: min(width, 220), height: hourHeight)
+        #else
+        return CGRect(x: 0, y: y(for: minute), width: width, height: hourHeight)
+        #endif
     }
+
+    #if os(macOS)
+    private static let chooserArrowEdge: Edge = .trailing
+    #else
+    private static let chooserArrowEdge: Edge = .top
+    #endif
 
     private func openChooser(atMinute minute: Int) {
         chooserDate = date(atMinute: minute)
