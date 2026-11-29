@@ -18,8 +18,6 @@ struct DayGridView: View {
 
     /// The slot waiting for a choice between event and reminder.
     @State private var pendingSlot: Date?
-    /// The slot the chooser describes; it outlives `pendingSlot` while the popover closes.
-    @State private var chooserDate = Date.now
     @State private var hoverMinute: Int?
 
     private var gutter: CGFloat { 58 }
@@ -70,14 +68,8 @@ struct DayGridView: View {
     private func canvas(width total: CGFloat) -> some View {
         let laneWidth = max(total - gutter - 6, 40)
         return ZStack(alignment: .topLeading) {
-            slotSurface(width: laneWidth)
+            slotButtons(width: laneWidth)
                 .padding(.leading, gutter)
-
-            if let hoverMinute, pendingSlot == nil {
-                hoverHint(minute: hoverMinute, width: laneWidth)
-                    .offset(x: gutter, y: y(for: hoverMinute))
-                    .allowsHitTesting(false)
-            }
 
             ForEach(items) { item in
                 block(for: item, laneWidth: laneWidth)
@@ -113,81 +105,72 @@ struct DayGridView: View {
                 .frame(height: 1)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        // Each hour is also a button for VoiceOver and Voice Control.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityHint("Adds an event or reminder at this time")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { openChooser(atMinute: hour * 60) }
-        .accessibilityIdentifier("slot-\(hour)")
+        // The half-hour slot buttons above these lines speak for each time instead.
+        .accessibilityHidden(true)
     }
 
-    /// The empty space behind the entries: taps here become new events or reminders.
-    private func slotSurface(width: CGFloat) -> some View {
-        Color.clear
-            .frame(width: width, height: hourHeight * 24)
+    /// One button per half hour behind the entries. Tapping or clicking an empty slot
+    /// asks whether to add an event or a reminder there.
+    private func slotButtons(width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ForEach(0..<48, id: \.self) { index in
+                slotButton(minute: index * 30, width: width)
+            }
+        }
+    }
+
+    private func slotButton(minute: Int, width: CGFloat) -> some View {
+        let slot = date(atMinute: minute)
+        let showsHint = hoverMinute == minute && pendingSlot == nil
+        return Button {
+            openChooser(atMinute: minute)
+        } label: {
+            ZStack(alignment: .leading) {
+                if showsHint {
+                    hoverHint(minute: minute, width: width)
+                }
+            }
+            .frame(width: width, height: hourHeight / 2, alignment: .topLeading)
             .contentShape(Rectangle())
-            .gesture(
-                SpatialTapGesture()
-                    .onEnded { value in
-                        openChooser(atMinute: snappedMinute(atY: value.location.y))
-                    }
-            )
-            #if os(macOS)
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let location):
-                    hoverMinute = snappedMinute(atY: location.y)
-                case .ended:
-                    hoverMinute = nil
-                }
-            }
-            #endif
-            .popover(
-                isPresented: chooserBinding,
-                attachmentAnchor: .rect(.rect(chooserAnchor(width: width))),
-                arrowEdge: Self.chooserArrowEdge
-            ) {
-                NewItemChooser(date: chooserDate, hasTime: true) { kind in
-                    let slot = chooserDate
-                    pendingSlot = nil
-                    // Let the popover close before a sheet opens in its place.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        onCreate(kind, slot, true)
-                    }
-                }
-                #if os(iOS)
-                .presentationCompactAdaptation(.popover)
-                #endif
-            }
-    }
-
-    private var chooserBinding: Binding<Bool> {
-        Binding(
-            get: { pendingSlot != nil },
-            set: { if !$0 { pendingSlot = nil } }
-        )
-    }
-
-    /// On the Mac the chooser opens beside the slot; on the iPhone, below it, across the full width.
-    private func chooserAnchor(width: CGFloat) -> CGRect {
-        let minute = pendingSlot.map(minuteOfDay) ?? 0
+        }
+        .buttonStyle(.plain)
         #if os(macOS)
-        return CGRect(x: 0, y: y(for: minute), width: min(width, 220), height: hourHeight)
-        #else
-        return CGRect(x: 0, y: y(for: minute), width: width, height: hourHeight)
+        .onHover { inside in
+            if inside {
+                hoverMinute = minute
+            } else if hoverMinute == minute {
+                hoverMinute = nil
+            }
+        }
         #endif
+        .popover(
+            isPresented: Binding(
+                get: { pendingSlot == slot },
+                set: { presented in
+                    if !presented, pendingSlot == slot { pendingSlot = nil }
+                }
+            ),
+            arrowEdge: .top
+        ) {
+            NewItemChooser(date: slot, hasTime: true) { kind in
+                pendingSlot = nil
+                // Let the popover close before a sheet opens in its place.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    onCreate(kind, slot, true)
+                }
+            }
+            #if os(iOS)
+            .presentationCompactAdaptation(.popover)
+            #endif
+        }
+        .accessibilityLabel(Formatting.time(slot))
+        .accessibilityHint("Adds an event or reminder at this time")
+        .accessibilityIdentifier(minute % 60 == 0 ? "slot-\(minute / 60)" : "slot-\(minute / 60)-30")
+        .help("New event or reminder at \(Formatting.time(slot))")
     }
-
-    #if os(macOS)
-    private static let chooserArrowEdge: Edge = .trailing
-    #else
-    private static let chooserArrowEdge: Edge = .top
-    #endif
 
     private func openChooser(atMinute minute: Int) {
-        chooserDate = date(atMinute: minute)
-        pendingSlot = chooserDate
+        pendingSlot = date(atMinute: minute)
     }
 
     // MARK: Entries
@@ -457,12 +440,6 @@ struct DayGridView: View {
 
     private func y(for minute: Int) -> CGFloat {
         CGFloat(minute) / 60 * hourHeight
-    }
-
-    /// The half hour under a point, as minutes after midnight.
-    private func snappedMinute(atY y: CGFloat) -> Int {
-        let raw = Int((y / hourHeight * 60).rounded(.down))
-        return min(max((raw / 30) * 30, 0), 23 * 60 + 30)
     }
 
     private func date(atMinute minute: Int) -> Date {
