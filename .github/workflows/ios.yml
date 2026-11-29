@@ -128,6 +128,24 @@ jobs:
             -destination "platform=macOS,arch=$(uname -m)" \
             -derivedDataPath build | xcbeautify --renderer github-actions | tee results-build.log
 
+      - name: Launch check
+        if: always()
+        run: |
+          # Start the app on its own and print what it logs, in case its window never appears.
+          APP=build/Build/Products/Debug/Strata.app/Contents/MacOS/Strata
+          [ -x "$APP" ] || { echo "No app at $APP"; exit 0; }
+          "$APP" -demoData -ApplePersistenceIgnoreState YES > launch.log 2>&1 &
+          PID=$!
+          sleep 12
+          mkdir -p screens
+          screencapture -x screens/launch-check.png || true
+          kill "$PID" 2>/dev/null || true
+          echo "== stdout and stderr"
+          tail -n 80 launch.log
+          echo "== system log"
+          log show --last 2m --style compact --predicate "processID == $PID" 2>/dev/null \
+            | grep -i -E "error|exception|fault|assert|warn|window|scene|swiftui" | tail -n 120 || true
+
       - name: UI tests
         run: |
           set -o pipefail
@@ -145,6 +163,7 @@ jobs:
             xcrun xcresulttool export attachments --path results/ui.xcresult --output-path attachments > /dev/null || true
           fi
           python3 scripts/collect_screenshots.py attachments screens 1800
+          [ -f screens/launch-check.png ] && sips -Z 1800 screens/launch-check.png > /dev/null || true
 
       - name: Upload screenshots
         if: always()
