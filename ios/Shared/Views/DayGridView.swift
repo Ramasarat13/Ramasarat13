@@ -266,6 +266,7 @@ struct DayGridView: View {
         #endif
         .opacity(event.end <= now ? 0.55 : 1)
         .accessibilityLabel("\(event.displayTitle), \(Formatting.span(of: event, calendar: calendar))")
+        .accessibilityIdentifier("event-\(event.displayTitle)")
         .help(event.displayTitle)
     }
 
@@ -302,6 +303,7 @@ struct DayGridView: View {
             .simultaneousGesture(TapGesture(count: 2).onEnded { onActivate(.reminder(reminder)) })
             #endif
             .accessibilityLabel("Reminder, \(reminder.displayTitle)")
+            .accessibilityIdentifier("reminder-\(reminder.displayTitle)")
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

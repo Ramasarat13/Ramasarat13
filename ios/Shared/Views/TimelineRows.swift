@@ -265,6 +265,7 @@ struct EventRowView: View {
         .background { SelectionHighlight(isSelected: isSelected) }
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(isSelected ? AccessibilityTraits.isSelected : AccessibilityTraits())
+        .accessibilityIdentifier("event-\(event.displayTitle)")
         .contextMenu {
             Button {
                 actions.open(.event(event))
@@ -454,6 +455,7 @@ struct ReminderRowView: View {
             #endif
             .accessibilityLabel(accessibilityText)
             .accessibilityAddTraits(isSelected ? AccessibilityTraits.isSelected : AccessibilityTraits())
+            .accessibilityIdentifier("reminder-\(reminder.displayTitle)")
         }
         .opacity(reminder.isCompleted ? 0.45 : 1)
         .background { SelectionHighlight(isSelected: isSelected) }

@@ -191,8 +191,13 @@ struct MacSidebar: View {
 
             if store.isDemo {
                 Section {
-                    Button("Connect Apple Calendar") { store.useAppleCalendar() }
-                        .buttonStyle(.link)
+                    Button {
+                        store.useAppleCalendar()
+                    } label: {
+                        Label("Connect Apple Calendar", systemImage: "calendar.badge.checkmark")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }

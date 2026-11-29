@@ -198,6 +198,7 @@ private struct MacReminderRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("reminder-\(reminder.displayTitle)")
     }
 
     private var detail: String? {

@@ -25,7 +25,7 @@ struct MacInspector: View {
             } description: {
                 Text("Select an event or reminder to see it here. Use ↑ and ↓ to move between items.")
             }
-            .accessibilityIdentifier("inspector")
+            .accessibilityIdentifier("inspector-empty")
         }
     }
 }

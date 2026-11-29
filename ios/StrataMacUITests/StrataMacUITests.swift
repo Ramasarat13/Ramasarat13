@@ -52,11 +52,9 @@ final class StrataMacUITests: XCTestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
-    private func element(containing text: String) -> XCUIElement {
-        app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text))
-            .firstMatch
-    }
+    private func event(_ title: String) -> XCUIElement { element("event-\(title)") }
+
+    private func reminder(_ title: String) -> XCUIElement { element("reminder-\(title)") }
 
     private func attachScreenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: window.screenshot())
@@ -81,7 +79,8 @@ final class StrataMacUITests: XCTestCase {
 
     func testTimelineOpensOnToday() {
         XCTAssertTrue(element("day-today").waitForExistence(timeout: 10))
-        XCTAssertTrue(element(containing: "Client call").exists)
+        XCTAssertTrue(event("Client call").waitForExistence(timeout: 5), describeUI())
+        XCTAssertTrue(reminder("Renew passport").exists, "Overdue reminders sit on today")
         attachScreenshot("mac-timeline")
     }
 
@@ -90,7 +89,7 @@ final class StrataMacUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.click()
         XCTAssertTrue(element("shortcutsPanel").waitForExistence(timeout: 5))
-        XCTAssertTrue(element(containing: "New Reminder").exists)
+        XCTAssertTrue(element("shortcut-newReminder").exists, describeUI())
         attachScreenshot("mac-shortcuts")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(element("shortcutsPanel").waitForNonExistence(timeout: 5))
@@ -102,14 +101,13 @@ final class StrataMacUITests: XCTestCase {
 
     func testArrowKeysSelectAndTheInspectorFollows() {
         // Clicking a row selects it; the arrows then move the selection.
-        let meeting = element(containing: "Client call")
-        XCTAssertTrue(meeting.waitForExistence(timeout: 10))
+        let meeting = event("Client call")
+        XCTAssertTrue(meeting.waitForExistence(timeout: 10), describeUI())
         meeting.click()
         app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey(.upArrow, modifierFlags: [])
-        let inspector = element("inspector")
-        XCTAssertTrue(inspector.waitForExistence(timeout: 5))
-        XCTAssertFalse(element(containing: "No Selection").exists, "Selecting with the arrows fills the details")
+        XCTAssertTrue(element("inspector").waitForExistence(timeout: 5), "Selecting fills the details. \(describeUI())")
+        XCTAssertFalse(element("inspector-empty").exists)
         attachScreenshot("mac-selection")
 
         app.typeKey("e", modifierFlags: .command)
@@ -120,6 +118,7 @@ final class StrataMacUITests: XCTestCase {
 
     func testDetailLevelsFromTheKeyboard() {
         app.typeKey("0", modifierFlags: .command)
+        sleep(1)
         attachScreenshot("mac-level-titles")
         app.typeKey("=", modifierFlags: .command)
         app.typeKey("=", modifierFlags: .command)
@@ -127,6 +126,7 @@ final class StrataMacUITests: XCTestCase {
         let timeline = element("timeline")
         XCTAssertTrue(timeline.waitForExistence(timeout: 5))
         XCTAssertEqual(timeline.value as? String, "Notes", describeUI())
+        sleep(1)
         attachScreenshot("mac-level-notes")
         app.typeKey("-", modifierFlags: .command)
         app.typeKey("-", modifierFlags: .command)
@@ -139,7 +139,7 @@ final class StrataMacUITests: XCTestCase {
         attachScreenshot("mac-day")
 
         XCTAssertTrue(clickFreeSlot(), "No free hour was on screen")
-        XCTAssertTrue(element("choose-reminder").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("choose-reminder").waitForExistence(timeout: 10), "No chooser. \(describeUI())")
         XCTAssertTrue(element("choose-event").exists)
         attachScreenshot("mac-slot-chooser")
 
@@ -150,7 +150,7 @@ final class StrataMacUITests: XCTestCase {
         attachScreenshot("mac-reminder-editor")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(element(containing: "Pay rent").waitForExistence(timeout: 5))
+        XCTAssertTrue(reminder("Pay rent").waitForExistence(timeout: 10), describeUI())
         attachScreenshot("mac-day-after-reminder")
     }
 
@@ -161,13 +161,13 @@ final class StrataMacUITests: XCTestCase {
         attachScreenshot("mac-event-editor")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(element(containing: "Pottery class").waitForExistence(timeout: 5))
+        XCTAssertTrue(event("Pottery class").waitForExistence(timeout: 10), describeUI())
     }
 
     func testRemindersView() {
         app.typeKey("3", modifierFlags: .command)
-        XCTAssertTrue(element(containing: "Renew passport").waitForExistence(timeout: 5))
-        XCTAssertTrue(element(containing: "Read Designing Interfaces").exists, "Reminders without a date are listed here")
+        XCTAssertTrue(reminder("Renew passport").waitForExistence(timeout: 10), describeUI())
+        XCTAssertTrue(reminder("Read Designing Interfaces").exists, "Reminders without a date are listed here")
         attachScreenshot("mac-reminders")
     }
 }

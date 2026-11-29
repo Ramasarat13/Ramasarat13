@@ -299,6 +299,8 @@ struct ShortcutsView: View {
                     KeyCaps(keys: item.caps)
                 }
                 .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("shortcut-\(item.id)")
                 if item.id != group.items.last?.id {
                     Divider().opacity(0.6)
                 }
