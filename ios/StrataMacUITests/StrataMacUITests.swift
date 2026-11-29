@@ -26,7 +26,20 @@ final class StrataMacUITests: XCTestCase {
         text.name = "failure-tree"
         text.lifetime = .keepAlways
         add(text)
-        return String(tree.prefix(3000)).replacingOccurrences(of: "\n", with: " | ")
+        // Leave out the menu bar, which fills the first few thousand characters.
+        var lines: [String] = []
+        var inMenuBar = false
+        for line in tree.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("MenuBar,") { inMenuBar = true; continue }
+            if inMenuBar, trimmed.hasPrefix("Window") || trimmed.hasPrefix("Dialog") || trimmed.hasPrefix("Sheet") {
+                inMenuBar = false
+            }
+            if !inMenuBar { lines.append(trimmed) }
+        }
+        let summary = "windows=\(app.windows.count) dialogs=\(app.dialogs.count) sheets=\(app.sheets.count) "
+            + "state=\(app.state.rawValue)"
+        return summary + " | " + String(lines.joined(separator: " | ").prefix(2500))
     }
 
     override func tearDown() {
